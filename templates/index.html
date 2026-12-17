@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Base Converter</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { 
+      margin: 16px; 
+      font: 16px/1.4 system-ui, sans-serif; 
+      background: #f5f5f5; 
+      color: #222; 
+    }
+    .panel { 
+      max-width: 800px; 
+      margin: 32px auto; 
+      padding: 20px; 
+      background: white; 
+      border: 1px solid #ccc; 
+      border-radius: 6px; 
+    }
+    h1, h2, p, .actions { 
+      text-align: center; 
+    }
+    h1 { 
+      margin-top: 0; 
+    }
+    .row { 
+      display: grid; 
+      grid-template-columns: minmax(0, 1fr) 128px; 
+      gap: 12px; margin-bottom: 12px; 
+    }
+    .range { 
+      grid-template-columns: repeat(2, minmax(0, 128px)); 
+      justify-content: center; 
+    }
+    input, select, textarea, button { 
+      font: inherit; 
+      padding: 5px 8px; 
+    }
+    input, select, textarea { 
+      display: block; 
+      width: 100%; 
+      margin-top: 3px; 
+    }
+    textarea { 
+      resize: vertical; 
+    }
+    .fixed-base { 
+      display: block; 
+      padding: 8px 0; 
+    }
+    .actions { 
+      margin-top: 12px; 
+    }
+  </style>
+</head>
+<body>
+  <div class="panel">
+    <h1>BASE CONVERTER</h1>
+    <p>Convert a decimal number to another base or compare it across a range of bases.</p>
+
+    <!-- <h2>Convert to another base</h2> -->
+    <div class="row">
+      <label>Constant
+        <select id="constant" name="constant">
+          <option value="">Select a constant</option>
+        </select>
+      </label>
+      <label>Significant Digits
+        <input id="significant-digits" name="significant-digits" type="number" min="0" max="100" step="1" value="50">
+      </label>
+    </div>
+
+    <div class="row">
+      <label>Input
+        <input id="input-number" name="input-number" type="text" inputmode="decimal" placeholder="Decimal number">
+      </label>
+      <div>Base
+        <span class="fixed-base">10</span>
+      </div>
+    </div>
+    <div class="row">
+      <label>Output
+        <input id="output-number" name="output-number" type="text" readonly>
+      </label>
+      <label>Base
+        <input id="output-base" name="output-base" type="number" min="2" step="1" value="2">
+      </label>
+    </div>
+    <div class="actions">
+      <button id="convert-button" type="button">Convert</button>
+    </div>
+
+    <!-- <hr /> -->
+    <h2>Convert to multiple bases</h2>
+    <p>Choose a start and end base to list the representations for every base from start to end.</p>
+    <div class="row range">
+      <label>Start base
+        <input id="start-base" name="start-base" type="number" min="2" step="1" value="2">
+      </label>
+      <label>End base
+        <input id="end-base" name="end-base" type="number" min="2" step="1" value="16">
+      </label>
+    </div>
+    <label>Output - Multiple Bases
+      <textarea id="multiple-output" name="multiple-output" rows="10" cols="60" readonly wrap="off" placeholder="Converted values will appear here, one base per line."></textarea>
+    </label>
+    <div class="actions">
+      <button id="convert-range-button" type="button">Convert range</button>
+      <button id="export-results" type="button">Export results</button>
+    </div>
+  </div>
+
+  <script type="module">
+    // reset all fields to default values
+    window.addEventListener("load", () => {
+      for (const field of document.querySelectorAll(".panel input, .panel textarea")) {
+        field.value = field.defaultValue;
+      }
+
+      document.getElementById("constant").selectedIndex = 0;
+    });
+    
+    let results = [];
+    
+
+
+    const response = await fetch("/api/get_constants");
+    if (!response.ok) throw new Error(`Could not load constants (${response.status})`);
+    const constants = await response.json();
+  
+    populateConstants(constants);
+  
+    function populateConstants(constants) {
+      const selector = document.getElementById("constant");
+  
+      for (const [name, value] of Object.entries(constants)) {
+        selector.add(new Option(name, value));
+      }
+    }
+  
+    document.getElementById("constant").addEventListener("change", (event) =>{
+      const value = event.target.value;
+      if (value === "") return;
+      const digits = document.getElementById("significant-digits").valueAsNumber
+      if(!Number.isInteger(digits) || digits < 1) return;
+
+      const end = digits === 1 ? 1 : digits + 1;  // this assumes all constants have only one digit before the decimal point (i.e. all constants < 10)
+      document.getElementById("input-number").value = value.slice(0,end);
+    });
+
+
+    function validate_entry(field) {
+      if (/^[0-9]+$/.test(field.value) && field.validity.valid) {
+        return field.value;
+      }
+      return field.defaultValue;
+    }
+
+    for (const field of document.querySelectorAll('.panel input[type="number"]')) {
+      field.addEventListener("change", () => {
+        field.value = validate_entry(field);
+      });
+    }
+
+    document.getElementById("input-number").addEventListener("input", () => {
+      document.getElementById("constant").value = "";
+    });
+
+    document.getElementById("significant-digits").addEventListener("change", () => {
+      document.getElementById("constant").value = "";
+    });
+
+    document.getElementById("convert-button").addEventListener("click", async () => {
+      const params = new URLSearchParams({
+        value: document.getElementById("input-number").value,
+        base: document.getElementById("output-base").value
+      });
+
+      const response = await fetch(`/api/convert_to_base?${params}`);
+      const converted_number = await response.json();
+      document.getElementById("output-number").value = converted_number;
+    });
+
+    document.getElementById("convert-range-button").addEventListener("click", async () => {
+      const params = new URLSearchParams({
+        value: document.getElementById("input-number").value,
+        start_base: document.getElementById("start-base").value,
+        end_base: document.getElementById("end-base").value
+      });
+
+      const response = await fetch(`/api/convert_to_multiple_bases?${params}`);
+      results = await response.json();
+      
+      document.getElementById("multiple-output").value = results.map(({ base, number }) => `(base ${base}) ${number}`).join("\n");
+    });
+
+    document.getElementById("export-results").addEventListener("click", () => {
+      if (results.length === 0) return;
+
+      const lines = ["base,number"];
+      for (const { base, number } of results) {
+        lines.push(`${base},${number}`);
+      }
+
+      const file = new Blob([lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(file);
+
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "base-conversions.csv";
+      link.click();
+      URL.revokeObjectURL(url);
+    });
+  </script>
+
+</body>
+</html>
